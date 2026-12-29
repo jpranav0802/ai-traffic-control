@@ -1,0 +1,8 @@
+# Every 5 seconds, collect the gateway's numbers.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: gateway
+    static_configs:
+      - targets: ["host.docker.internal:8100"]

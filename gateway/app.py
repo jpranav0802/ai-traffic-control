@@ -4,23 +4,26 @@ Run it with:  uv run --env-file .env uvicorn gateway.app:app --port 8100
 """
 import logging
 import math
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from psycopg_pool import PoolTimeout
 
 from gateway.cache import find_answer, make_cache, save_answer
 from gateway.database import create_tables, make_pool
 from gateway.limits import seconds_to_wait
 from gateway.messages import Question, as_reply
+from gateway.metrics import QUESTIONS, RESULTS, SECONDS, show_budgets
 from gateway.models import MODELS
 from gateway.providers import ProviderError
 from gateway.switching import ask_with_backups
 from gateway.teams import Team, find_team
-from gateway.usage import BudgetReached, record_saved, release, reserve, settle
+from gateway.usage import BudgetReached, budgets, record_saved, release, reserve, settle
 
 log = logging.getLogger("gateway")
 
@@ -62,6 +65,32 @@ async def current_team(
 async def chat(
     question: Question, team: Annotated[Team, Depends(current_team)], request: Request, response: Response
 ) -> dict:
+    """Answer the question, and count how it ended."""
+    start = time.perf_counter()
+    result = "gateway error"  # only stays like this if something unexpected goes wrong
+    try:
+        reply = await answer_question(question, team, request, response)
+        result = "saved answer" if response.headers["X-Cache"] == "hit" else "answered"
+        return reply
+    except HTTPException as problem:
+        result = RESULTS.get(problem.status_code, "gateway error")
+        raise
+    finally:
+        QUESTIONS.labels(team.name, result).inc()
+        SECONDS.labels(result).observe(time.perf_counter() - start)
+
+
+@app.get("/metrics")
+async def metrics(request: Request) -> Response:
+    """The numbers that Prometheus collects."""
+    try:
+        show_budgets(await budgets(request.app.state.pool))
+    except (PoolTimeout, psycopg.Error):
+        log.warning("Can't read budgets for the dashboard")  # the other numbers still work
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+async def answer_question(question: Question, team: Team, request: Request, response: Response) -> dict:
     pool, cache = request.app.state.pool, request.app.state.cache
     try:
         wait = await seconds_to_wait(pool, team)

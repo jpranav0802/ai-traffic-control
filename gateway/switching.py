@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from gateway.breaker import PAUSE, Breaker
 from gateway.messages import Answer, Question
+from gateway.metrics import FAILURES, PAUSED, SWITCHES
 from gateway.models import BACKUPS, MODELS
 from gateway.providers import ProviderError
 
@@ -27,11 +28,17 @@ async def ask_with_backups(question: Question) -> tuple[Answer, str]:
             problems.append(f"{model}: {problem}")
             if not problem.try_another:
                 breaker.worked()  # it refused this question, but it is up and answering
+                PAUSED.labels(model).set(0)
                 raise ProviderError(" | ".join(problems), try_another=False) from None
+            FAILURES.labels(model).inc()
             if breaker.failed():
+                PAUSED.labels(model).set(1)
                 log.warning("%s is paused for %s seconds", model, PAUSE)
         else:
             if breaker.worked():
+                PAUSED.labels(model).set(0)
                 log.warning("%s is back", model)
+            if model != question.model:
+                SWITCHES.labels(question.model, model).inc()
             return answer, model
     raise ProviderError(" | ".join(problems))

@@ -1,0 +1,7 @@
+# Tells Grafana to load our dashboard when it starts.
+apiVersion: 1
+providers:
+  - name: gateway
+    type: file
+    options:
+      path: /dashboards
