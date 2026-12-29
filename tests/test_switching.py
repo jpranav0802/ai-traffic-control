@@ -1,4 +1,6 @@
 """Check that the gateway switches to a backup when it should, and only then."""
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,8 +27,11 @@ class CountingProvider(FakeProvider):
 def ask(monkeypatch):
     """Ask 'main', which has 'backup' as its backup."""
     BREAKERS.clear()  # forget failures from other tests
-    # These tests are about switching, so skip the key check.
+    # These tests are about switching, so skip the key check and the bookkeeping.
     monkeypatch.setitem(app.dependency_overrides, current_team, lambda: Team(id=1, name="test"))
+    for step in ("reserve", "settle", "release"):
+        monkeypatch.setattr(f"gateway.app.{step}", AsyncMock())
+    monkeypatch.setattr(app.state, "pool", None, raising=False)
 
     def ask(main: FakeProvider, backup: FakeProvider):
         monkeypatch.setitem(MODELS, "main", main)

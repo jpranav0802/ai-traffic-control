@@ -11,7 +11,25 @@ CREATE TABLE IF NOT EXISTS teams (
     name       text NOT NULL UNIQUE,
     key_hash   text NOT NULL UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now()
-)
+);
+
+CREATE TABLE IF NOT EXISTS usage (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    team_id     bigint NOT NULL REFERENCES teams,
+    asked_for   text NOT NULL,
+    answered_by text NOT NULL,
+    tokens_in   integer NOT NULL,
+    tokens_out  integer NOT NULL,
+    cost        numeric NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Lets Postgres find one team's month quickly, without reading everyone's questions.
+CREATE INDEX IF NOT EXISTS usage_by_team ON usage (team_id, created_at);
+
+-- Added later, for budgets. "waiting" means the money is set aside, but we don't have the answer yet.
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS monthly_budget numeric NOT NULL DEFAULT 1 CHECK (monthly_budget >= 0);
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS waiting boolean NOT NULL DEFAULT false;
 """
 
 

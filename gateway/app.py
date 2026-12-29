@@ -2,6 +2,7 @@
 
 Run it with:  uv run --env-file .env uvicorn gateway.app:app --port 8100
 """
+import logging
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -16,6 +17,9 @@ from gateway.models import MODELS
 from gateway.providers import ProviderError
 from gateway.switching import ask_with_backups
 from gateway.teams import Team, find_team
+from gateway.usage import BudgetReached, release, reserve, settle
+
+log = logging.getLogger("gateway")
 
 
 @asynccontextmanager
@@ -51,13 +55,31 @@ async def current_team(
 
 
 @app.post("/v1/chat/completions")
-async def chat(question: Question, team: Annotated[Team, Depends(current_team)]) -> dict:
+async def chat(question: Question, team: Annotated[Team, Depends(current_team)], request: Request) -> dict:
     if question.model not in MODELS:
         raise HTTPException(404, f"Unknown model '{question.model}'. Available: {', '.join(MODELS)}")
+    pool = request.app.state.pool
+    try:
+        reservation = await reserve(pool, team, question)
+    except BudgetReached as problem:
+        raise HTTPException(402, str(problem)) from None
+    except (PoolTimeout, psycopg.Error):
+        raise HTTPException(503, "Can't check budgets right now. Try again soon") from None
+
     try:
         answer, model = await ask_with_backups(question)
     except ProviderError as problem:
+        try:
+            await release(pool, reservation)
+        except (PoolTimeout, psycopg.Error):
+            log.exception("Couldn't give %s its money back", team.name)
         # 502 means every provider we tried failed. 400 means the app should fix its question.
         raise HTTPException(502 if problem.try_another else 400, str(problem)) from None
+    try:
+        await settle(pool, reservation, model, answer)
+    except (PoolTimeout, psycopg.Error):
+        # The answer is already paid for, so the team should still get it. The money we set aside
+        # stays set aside. That is a bit too much, which is safer for a budget than too little.
+        log.exception("Couldn't save what %s just spent on %s", team.name, model)
     # Name the model that really answered, because it may not be the one the app asked for.
     return as_reply(answer, model)
