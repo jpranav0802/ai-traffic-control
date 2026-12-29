@@ -25,8 +25,10 @@ async def main() -> None:
     for team, model, questions, tokens_in, tokens_out, cost in rows:
         print(f"{team:<16} {model:<24} {questions:>9,} {tokens_in:>10,} {tokens_out:>10,} {f'${cost:.6f}':>12}")
     print()
-    for team, spent, budget in teams:
+    for team, spent, budget, answers, saved in teams:
         print(f"{team} has used ${spent:.6f} of its ${budget:.2f} budget")
+        if answers:
+            print(f"  Free answers from the cache: {answers:,} (saved ${saved:.6f})")
 
 
 if __name__ == "__main__":

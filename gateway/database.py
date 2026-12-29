@@ -36,6 +36,9 @@ ALTER TABLE teams ADD COLUMN IF NOT EXISTS questions_per_minute integer NOT NULL
     CHECK (questions_per_minute > 0);
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS tickets double precision;  -- empty means a full bucket
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS tickets_at timestamptz NOT NULL DEFAULT now();
+
+-- Added later, for saved answers: what the question would have cost. Empty if a model answered it.
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS saved numeric;
 """
 
 

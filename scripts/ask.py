@@ -24,7 +24,9 @@ if reply.status_code != 200:
     sys.exit(f"The gateway said no ({reply.status_code}): {reply.json()['detail']}")
 
 answer = reply.json()
-switched = "" if answer["model"] == model else f"  (backup, because {model} failed)"
-print(f"Model:   {answer['model']}{switched}")
+note = "" if answer["model"] == model else f"  (backup, because {model} failed)"
+if reply.headers.get("X-Cache") == "hit":
+    note = "  (saved answer, free)"
+print(f"Model:   {answer['model']}{note}")
 print(f"Answer:  {answer['choices'][0]['message']['content']}")
 print(f"Tokens:  {answer['usage']['prompt_tokens']} in, {answer['usage']['completion_tokens']} out")

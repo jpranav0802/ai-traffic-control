@@ -1,5 +1,5 @@
-# Start Postgres with:  docker compose up -d
-# Stop it with:         docker compose down      (your teams are kept)
+# Start Postgres and Redis:  docker compose up -d
+# Stop them:                 docker compose down      (your teams are kept)
 services:
   postgres:
     image: postgres:18-alpine
@@ -10,6 +10,13 @@ services:
       - "127.0.0.1:5433:5432"  # 5433, in case you already have a Postgres on 5432
     volumes:
       - data:/var/lib/postgresql
+
+  redis:
+    image: redis:8-alpine
+    # Keep answers in memory only. When 100 MB is full, forget the ones nobody used for the longest time.
+    command: redis-server --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6380:6379"  # 6380, because Credit Card Shield uses 6379
 
 volumes:
   data:

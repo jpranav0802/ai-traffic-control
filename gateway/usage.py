@@ -78,6 +78,16 @@ async def release(pool: AsyncConnectionPool, reservation: int) -> None:
         await database.execute("DELETE FROM usage WHERE id = %s", (reservation,))
 
 
+async def record_saved(pool: AsyncConnectionPool, team: Team, model: str, answer: Answer) -> None:
+    """A saved answer costs nothing, but remember how much money it saved."""
+    async with pool.connection() as database:
+        await database.execute(
+            "INSERT INTO usage (team_id, asked_for, answered_by, tokens_in, tokens_out, cost, saved)"
+            " VALUES (%s, %s, %s, 0, 0, 0, %s)",
+            (team.id, model, model, cost(model, answer.tokens_in, answer.tokens_out)),
+        )
+
+
 async def spending_this_month(pool: AsyncConnectionPool) -> list[tuple]:
     """Team, model, questions, tokens in, tokens out and cost."""
     async with pool.connection() as database:
@@ -94,11 +104,11 @@ async def spending_this_month(pool: AsyncConnectionPool) -> list[tuple]:
 
 
 async def budgets(pool: AsyncConnectionPool) -> list[tuple]:
-    """Team, money used (including money set aside right now) and monthly budget."""
+    """Team, money used (including money set aside right now), monthly budget, saved answers and money saved."""
     async with pool.connection() as database:
         found = await database.execute(
             f"""
-            SELECT teams.name, coalesce(sum(cost), 0), monthly_budget
+            SELECT teams.name, coalesce(sum(cost), 0), monthly_budget, count(saved), coalesce(sum(saved), 0)
             FROM teams LEFT JOIN usage ON teams.id = usage.team_id AND {THIS_MONTH}
             GROUP BY teams.id
             ORDER BY teams.name

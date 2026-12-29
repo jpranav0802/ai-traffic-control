@@ -8,10 +8,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg_pool import PoolTimeout
 
+from gateway.cache import find_answer, make_cache, save_answer
 from gateway.database import create_tables, make_pool
 from gateway.limits import seconds_to_wait
 from gateway.messages import Question, as_reply
@@ -19,20 +20,21 @@ from gateway.models import MODELS
 from gateway.providers import ProviderError
 from gateway.switching import ask_with_backups
 from gateway.teams import Team, find_team
-from gateway.usage import BudgetReached, release, reserve, settle
+from gateway.usage import BudgetReached, record_saved, release, reserve, settle
 
 log = logging.getLogger("gateway")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Connect to Postgres when the gateway starts, and disconnect when it stops."""
-    async with make_pool() as pool:
+    """Connect to Postgres and Redis when the gateway starts, and disconnect when it stops."""
+    async with make_pool() as pool, make_cache() as cache:
         try:
             await create_tables(pool)
         except PoolTimeout:
             raise SystemExit("Can't reach Postgres. Start it with: docker compose up -d") from None
         app.state.pool = pool
+        app.state.cache = cache
         yield
 
 
@@ -57,8 +59,10 @@ async def current_team(
 
 
 @app.post("/v1/chat/completions")
-async def chat(question: Question, team: Annotated[Team, Depends(current_team)], request: Request) -> dict:
-    pool = request.app.state.pool
+async def chat(
+    question: Question, team: Annotated[Team, Depends(current_team)], request: Request, response: Response
+) -> dict:
+    pool, cache = request.app.state.pool, request.app.state.cache
     try:
         wait = await seconds_to_wait(pool, team)
     except (PoolTimeout, psycopg.Error):
@@ -70,6 +74,18 @@ async def chat(question: Question, team: Annotated[Team, Depends(current_team)],
 
     if question.model not in MODELS:
         raise HTTPException(404, f"Unknown model '{question.model}'. Available: {', '.join(MODELS)}")
+    # An app that wants a new answer can send "Cache-Control: no-cache", like browsers do when you force a refresh.
+    if request.headers.get("Cache-Control") != "no-cache":
+        saved = await find_answer(cache, team, question)
+        if saved:
+            try:
+                await record_saved(pool, team, saved.model, saved.answer)
+            except (PoolTimeout, psycopg.Error):
+                log.exception("Couldn't record a saved answer for %s", team.name)
+            response.headers["X-Cache"] = "hit"
+            return as_reply(saved.answer, saved.model)
+    response.headers["X-Cache"] = "miss"
+
     try:
         reservation = await reserve(pool, team, question)
     except BudgetReached as problem:
@@ -92,5 +108,6 @@ async def chat(question: Question, team: Annotated[Team, Depends(current_team)],
         # The answer is already paid for, so the team should still get it. The money we set aside
         # stays set aside. That is a bit too much, which is safer for a budget than too little.
         log.exception("Couldn't save what %s just spent on %s", team.name, model)
+    await save_answer(cache, team, question, model, answer)
     # Name the model that really answered, because it may not be the one the app asked for.
     return as_reply(answer, model)

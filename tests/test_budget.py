@@ -31,7 +31,7 @@ def test_blocked_when_the_question_could_cost_too_much(gateway, new_team, in_dat
 
 def test_only_the_real_cost_is_kept(gateway, new_team, in_database):
     ask(gateway, new_team("marketing"))
-    assert in_database(budgets) == [("marketing", Decimal("0.000016"), Decimal(1))]
+    assert in_database(budgets) == [("marketing", Decimal("0.000016"), Decimal(1), 0, 0)]
 
 
 @pytest.mark.parametrize("model", ["fake-bad-question", "both-down"])

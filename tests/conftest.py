@@ -24,6 +24,8 @@ def gateway(monkeypatch):
     with database:
         database.execute(f"CREATE SCHEMA {space}")
         try:
+            # There is no Redis here, so nothing is saved between tests. test_cache.py turns it on.
+            monkeypatch.setenv("REDIS_URL", os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:1"))
             monkeypatch.setenv("DATABASE_URL", f"{url}?options=-csearch_path%3D{space}")
             with TestClient(app) as client:
                 yield client
