@@ -5,7 +5,7 @@ Run it with:  uv run --env-file .env uvicorn gateway.app:app --port 8100
 from fastapi import FastAPI, HTTPException
 
 from gateway.messages import Question, as_reply
-from gateway.providers import ClaudeProvider, FakeProvider, Provider, ProviderError
+from gateway.providers import ClaudeProvider, FakeProvider, GeminiProvider, Provider, ProviderError
 
 app = FastAPI(title="AI Traffic Control")
 
@@ -13,6 +13,7 @@ app = FastAPI(title="AI Traffic Control")
 MODELS: dict[str, Provider] = {
     "fake": FakeProvider(),
     "claude-haiku-5-5": ClaudeProvider(),
+    "gemini-3.5-flash-lite": GeminiProvider(),
 }
 
 
