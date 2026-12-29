@@ -3,6 +3,7 @@
 Run it with:  uv run --env-file .env uvicorn gateway.app:app --port 8100
 """
 import logging
+import math
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg_pool import PoolTimeout
 
 from gateway.database import create_tables, make_pool
+from gateway.limits import seconds_to_wait
 from gateway.messages import Question, as_reply
 from gateway.models import MODELS
 from gateway.providers import ProviderError
@@ -56,9 +58,18 @@ async def current_team(
 
 @app.post("/v1/chat/completions")
 async def chat(question: Question, team: Annotated[Team, Depends(current_team)], request: Request) -> dict:
+    pool = request.app.state.pool
+    try:
+        wait = await seconds_to_wait(pool, team)
+    except (PoolTimeout, psycopg.Error):
+        raise HTTPException(503, "Can't check limits right now. Try again soon") from None
+    if wait:
+        seconds = math.ceil(wait)
+        # Many AI tools read Retry-After, wait that long, and try again by themselves.
+        raise HTTPException(429, f"Too many questions. Try again in {seconds} s", {"Retry-After": str(seconds)})
+
     if question.model not in MODELS:
         raise HTTPException(404, f"Unknown model '{question.model}'. Available: {', '.join(MODELS)}")
-    pool = request.app.state.pool
     try:
         reservation = await reserve(pool, team, question)
     except BudgetReached as problem:

@@ -27,10 +27,11 @@ class CountingProvider(FakeProvider):
 def ask(monkeypatch):
     """Ask 'main', which has 'backup' as its backup."""
     BREAKERS.clear()  # forget failures from other tests
-    # These tests are about switching, so skip the key check and the bookkeeping.
+    # These tests are about switching, so skip the key, the limits and the bookkeeping.
     monkeypatch.setitem(app.dependency_overrides, current_team, lambda: Team(id=1, name="test"))
     for step in ("reserve", "settle", "release"):
         monkeypatch.setattr(f"gateway.app.{step}", AsyncMock())
+    monkeypatch.setattr("gateway.app.seconds_to_wait", AsyncMock(return_value=0))
     monkeypatch.setattr(app.state, "pool", None, raising=False)
 
     def ask(main: FakeProvider, backup: FakeProvider):

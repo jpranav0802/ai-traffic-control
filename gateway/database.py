@@ -30,6 +30,12 @@ CREATE INDEX IF NOT EXISTS usage_by_team ON usage (team_id, created_at);
 -- Added later, for budgets. "waiting" means the money is set aside, but we don't have the answer yet.
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS monthly_budget numeric NOT NULL DEFAULT 1 CHECK (monthly_budget >= 0);
 ALTER TABLE usage ADD COLUMN IF NOT EXISTS waiting boolean NOT NULL DEFAULT false;
+
+-- Added later, for rate limits. See limits.py.
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS questions_per_minute integer NOT NULL DEFAULT 60
+    CHECK (questions_per_minute > 0);
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS tickets double precision;  -- empty means a full bucket
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS tickets_at timestamptz NOT NULL DEFAULT now();
 """
 
 

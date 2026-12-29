@@ -44,6 +44,15 @@ async def set_budget(pool: AsyncConnectionPool, name: str, dollars: Decimal) -> 
     return changed.rowcount == 1
 
 
+async def set_limit(pool: AsyncConnectionPool, name: str, questions_per_minute: int) -> bool:
+    """Also fills the bucket. Returns False if there is no such team."""
+    async with pool.connection() as database:
+        changed = await database.execute(
+            "UPDATE teams SET questions_per_minute = %s, tickets = NULL WHERE name = %s", (questions_per_minute, name)
+        )
+    return changed.rowcount == 1
+
+
 async def find_team(pool: AsyncConnectionPool, key: str) -> Team | None:
     async with pool.connection() as database:
         found = await database.execute("SELECT id, name FROM teams WHERE key_hash = %s", (scramble(key),))
