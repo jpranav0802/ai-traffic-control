@@ -2,10 +2,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from gateway.app import app
+from gateway.app import app, current_team
 from gateway.models import BACKUPS, MODELS
 from gateway.providers import FakeProvider
 from gateway.switching import BREAKERS
+from gateway.teams import Team
 
 
 class CountingProvider(FakeProvider):
@@ -24,6 +25,8 @@ class CountingProvider(FakeProvider):
 def ask(monkeypatch):
     """Ask 'main', which has 'backup' as its backup."""
     BREAKERS.clear()  # forget failures from other tests
+    # These tests are about switching, so skip the key check.
+    monkeypatch.setitem(app.dependency_overrides, current_team, lambda: Team(id=1, name="test"))
 
     def ask(main: FakeProvider, backup: FakeProvider):
         monkeypatch.setitem(MODELS, "main", main)

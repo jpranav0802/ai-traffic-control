@@ -1,0 +1,15 @@
+# Start Postgres with:  docker compose up -d
+# Stop it with:         docker compose down      (your teams are kept)
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: local-only  # fine here, because only this computer can connect
+    ports:
+      - "127.0.0.1:5433:5432"  # 5433, in case you already have a Postgres on 5432
+    volumes:
+      - data:/var/lib/postgresql
+
+volumes:
+  data:
