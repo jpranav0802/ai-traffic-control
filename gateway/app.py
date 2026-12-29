@@ -12,6 +12,9 @@ app = FastAPI(title="AI Traffic Control")
 # Which provider answers for each model name.
 MODELS: dict[str, Provider] = {
     "fake": FakeProvider(),
+    "fake-overloaded": FakeProvider(fail_with=529),
+    "fake-slow": FakeProvider(hang_for=3),
+    "fake-bad-question": FakeProvider(fail_with=400),
     "claude-haiku-5-5": ClaudeProvider(),
     "gemini-3.5-flash-lite": GeminiProvider(),
 }
@@ -25,5 +28,6 @@ async def chat(question: Question) -> dict:
     try:
         answer = await provider.ask(question)
     except ProviderError as problem:
-        raise HTTPException(502, str(problem)) from None  # 502 means the service behind us failed
+        # 502 means the provider behind us failed. 400 means the app should fix its question.
+        raise HTTPException(502 if problem.try_another else 400, str(problem)) from None
     return as_reply(answer, question.model)

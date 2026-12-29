@@ -1,4 +1,5 @@
 """The AI providers the gateway can talk to."""
+import asyncio
 import os
 from typing import Protocol
 
@@ -10,6 +11,19 @@ from gateway.messages import Answer, Question
 class ProviderError(Exception):
     """The provider couldn't answer. The message is safe to show, and never contains a key."""
 
+    def __init__(self, message: str, try_another: bool = True) -> None:
+        super().__init__(message)
+        self.try_another = try_another  # could a different provider answer this question?
+
+
+# These mean the question itself is wrong or too long, so another provider would probably refuse it too.
+# Everything else (overloaded, broken, too many requests, a bad key) is the provider's problem or ours.
+QUESTION_IS_WRONG = {400, 413, 422}
+
+
+def error_from(name: str, status: int, explanation: str) -> ProviderError:
+    return ProviderError(f"{name} returned error {status}: {explanation}", try_another=status not in QUESTION_IS_WRONG)
+
 
 class Provider(Protocol):
     """Every provider must have this one method, so the gateway can treat them all the same."""
@@ -18,9 +32,18 @@ class Provider(Protocol):
 
 
 class FakeProvider:
-    """Repeats the last message back. It is free, instant, and always gives the same answer."""
+    """Repeats the last message back for free. It can also fail on purpose, so we can test what happens."""
+
+    def __init__(self, fail_with: int | None = None, hang_for: float = 0) -> None:
+        self.fail_with = fail_with  # an error number, such as 529
+        self.hang_for = hang_for  # seconds to wait before giving up
 
     async def ask(self, question: Question) -> Answer:
+        if self.hang_for:
+            await asyncio.sleep(self.hang_for)
+            raise ProviderError("Fake took too long to answer")
+        if self.fail_with:
+            raise error_from("Fake", self.fail_with, "failing on purpose")
         words = f"You said: {question.messages[-1].content}".split()
         kept = words[: question.max_tokens]
         return Answer(
@@ -41,7 +64,7 @@ class RealProvider:
     path: str
 
     def __init__(self, url: str | None = None) -> None:
-        self.client = httpx2.AsyncClient(base_url=url or self.url, timeout=60)
+        self.client = httpx2.AsyncClient(base_url=url or self.url, timeout=30)
 
     def headers(self, key: str) -> dict:
         raise NotImplementedError
@@ -65,7 +88,7 @@ class RealProvider:
         except httpx2.RequestError:
             raise ProviderError(f"Couldn't reach {self.name}") from None
         if reply.status_code != 200:
-            raise ProviderError(f"{self.name} returned error {reply.status_code}: {explain(reply)}")
+            raise error_from(self.name, reply.status_code, explain(reply))
         try:
             return self.read(reply.json())
         except (ValueError, KeyError, TypeError):
