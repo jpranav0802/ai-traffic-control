@@ -1,0 +1,10 @@
+[project]
+name = "ai-traffic-control"
+version = "0.1.0"
+description = "One address for many AI models, with backups, budgets and limits"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.170.3",
+    "httpx2>=2.18.4",
+    "uvicorn>=0.58.0",
+]

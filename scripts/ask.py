@@ -1,0 +1,27 @@
+"""Send one question through the gateway.
+
+Start the gateway first, then run:  uv run python scripts/ask.py fake "Hello there"
+"""
+import sys
+
+import httpx2
+
+if len(sys.argv) != 3:
+    sys.exit('Use it like this:  uv run python scripts/ask.py fake "Hello there"')
+model, text = sys.argv[1:]
+
+try:
+    reply = httpx2.post(
+        "http://127.0.0.1:8100/v1/chat/completions",
+        json={"model": model, "messages": [{"role": "user", "content": text}]},
+        timeout=60,
+    )
+except httpx2.ConnectError:
+    sys.exit("Can't reach the gateway. Is it running in the other terminal?")
+if reply.status_code != 200:
+    sys.exit(f"The gateway said no ({reply.status_code}): {reply.json()['detail']}")
+
+answer = reply.json()
+print(f"Model:   {answer['model']}")
+print(f"Answer:  {answer['choices'][0]['message']['content']}")
+print(f"Tokens:  {answer['usage']['prompt_tokens']} in, {answer['usage']['completion_tokens']} out")
