@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from gateway.app import app
 from gateway.models import BACKUPS, MODELS
 from gateway.providers import FakeProvider
+from gateway.switching import BREAKERS
 
 
 class CountingProvider(FakeProvider):
@@ -22,6 +23,7 @@ class CountingProvider(FakeProvider):
 @pytest.fixture
 def ask(monkeypatch):
     """Ask 'main', which has 'backup' as its backup."""
+    BREAKERS.clear()  # forget failures from other tests
 
     def ask(main: FakeProvider, backup: FakeProvider):
         monkeypatch.setitem(MODELS, "main", main)
@@ -60,6 +62,20 @@ def test_everything_failed(ask):
     reply = ask(FakeProvider(fail_with=529), FakeProvider(fail_with=503))
     assert reply.status_code == 502
     assert "529" in reply.json()["detail"] and "503" in reply.json()["detail"]
+
+
+def test_failing_model_is_skipped(ask):
+    main = CountingProvider(fail_with=529)
+    for _ in range(10):
+        assert ask(main, FakeProvider()).json()["model"] == "backup"
+    assert len(main.received) == 3
+
+
+def test_wrong_questions_never_pause_a_model(ask):
+    main = CountingProvider(fail_with=400)
+    for _ in range(10):
+        assert ask(main, FakeProvider()).status_code == 400
+    assert len(main.received) == 10
 
 
 def test_every_backup_exists():
