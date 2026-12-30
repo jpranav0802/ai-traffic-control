@@ -48,4 +48,7 @@ async def main(minutes: float) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(float(sys.argv[1]) if len(sys.argv) == 2 else 3))
+    try:
+        asyncio.run(main(float(sys.argv[1]) if len(sys.argv) == 2 else 3))
+    except KeyboardInterrupt:
+        print("\nStopped")

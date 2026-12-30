@@ -407,7 +407,8 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "displayName": "${__field.labels.team}"
         },
         "overrides": []
       },
